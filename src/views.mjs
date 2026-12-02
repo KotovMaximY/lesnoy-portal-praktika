@@ -94,7 +94,7 @@ export function sectionPage(section) {
       '<section class="contact-links"><h2>Каналы связи</h2><div>' +
       link('https://rosleshoz.gov.ru/', 'Рослесхоз') + link('https://klh.mosreg.ru/', 'Комитет лесного хозяйства Московской области') +
       link('/account', 'Открыть учебную переписку') + '</div></section>' : '') +
-    '<section aria-label="Материалы раздела" class="grid">' + items.map(item => card(item, false)).join('') +
+    '<section aria-label="Материалы раздела" class="grid"><h2 class="sr">Материалы раздела</h2>' + items.map(item => card(item, false)).join('') +
     '</section></div>';
 }
 
@@ -124,7 +124,7 @@ export function searchPage(query, results) {
   return '<div class="wrap inner">' + crumbs([[null, 'Поиск']]) + '<h1>Поиск по сайту</h1>' +
     searchForm(query, 'content') + '<p role="status">' + escape(message) + '</p>' +
     (query && !results.length ? '<p>Попробуйте уточнить запрос или откройте <a href="/sitemap">карту сайта</a>.</p>' : '') +
-    '<div class="grid">' + results.map(item => card(item)).join('') + '</div></div>';
+    '<div class="grid"><h2 class="sr">Результаты поиска</h2>' + results.map(item => card(item)).join('') + '</div></div>';
 }
 
 export function missing() {
