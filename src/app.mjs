@@ -5,9 +5,11 @@ const encoder = new TextEncoder();
 const day = 86_400_000;
 const byPath = new Map(articles.map(item => [item.path, item]));
 const navigation = new Map(sections.map(item => [item.path, item]));
+const iterations = 100000;
+const hashPrefix = iterations + '$';
 const demo = {
-  visitor_demo: ['visitor','055fa643f9d475d9644ece682b7ccb50','bb95cb0891e87f91fd8bd5828b75a6f60dd0ce44460181f9fbde254e582f4213'],
-  employee_demo: ['employee','5e144cef01f2d78d59931be2b9c559f3','13ab5a6e58cbc5a3e57099201d85ab49875b9299e61dcfa64bc2e13f64ef2eba'],
+  visitor_demo: ['visitor','055fa643f9d475d9644ece682b7ccb50',hashPrefix + '882f5f992f82144458ff17dcf2fe234f77b7e954cbfed167914fb6f0295d4946'],
+  employee_demo: ['employee','5e144cef01f2d78d59931be2b9c559f3',hashPrefix + '54204fb36ada2513c54b4caaafbea3e2778c25ebeaa8c6f6e07755360a9e29f8'],
 };
 const feedback = {
   failed: 'Проверьте логин и пароль.',
@@ -26,10 +28,10 @@ const dbRun = (db, sql, ...params) => db.prepare(sql).bind(...params).run();
 const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 const random = () => hex(crypto.getRandomValues(new Uint8Array(24)));
 
-async function passwordHash(password, salt) {
+async function passwordHash(password, salt, rounds = iterations) {
   const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
   const bytes = Uint8Array.from(salt.match(/../g), value => parseInt(value, 16));
-  const result = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes, iterations: 120000 }, key, 256);
+  const result = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes, iterations: rounds }, key, 256);
   return hex(new Uint8Array(result));
 }
 
@@ -108,19 +110,24 @@ async function accountPost(request, db, url) {
     if (register) {
       if (user || fixture) return notice('exists', '/account/register');
       const salt = random();
-      const hash = await passwordHash(password, salt);
+      const hash = hashPrefix + await passwordHash(password, salt);
       const result = await dbRun(db, 'INSERT OR IGNORE INTO users (login,role,salt,hash) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM users)<500', login, 'visitor', salt, hash);
       if (result.meta.changes === 0) {
         return notice(await dbFirst(db, 'SELECT id FROM users WHERE login=?', login) ? 'exists' : 'limit', '/account/register');
       }
       return notice('created');
     }
-    const candidate = await passwordHash(password, user?.salt || fixture?.[1] || 'fbc713e3205230a011e576a554bc94a8');
     const expected = user?.hash || fixture?.[2];
-    if (!expected || !equalHash(candidate, expected)) return notice('failed');
+    const oldFormat = expected && !expected.startsWith(hashPrefix);
+    const salt = user?.salt || fixture?.[1] || 'fbc713e3205230a011e576a554bc94a8';
+    const candidate = await passwordHash(password, salt, oldFormat ? 120000 : iterations);
+    if (!expected || !equalHash(oldFormat ? candidate : hashPrefix + candidate, expected)) return notice('failed');
     if (!user) {
       await dbRun(db, 'INSERT OR IGNORE INTO users (login,role,salt,hash) VALUES (?,?,?,?)', login, ...fixture);
       user = await lookup();
+    } else if (oldFormat) {
+      const replacement = hashPrefix + await passwordHash(password, salt);
+      await dbRun(db, 'UPDATE users SET hash=? WHERE id=? AND hash=?', replacement, user.id, expected);
     }
     const previous = await accountSession(request, db);
     const token = random();
